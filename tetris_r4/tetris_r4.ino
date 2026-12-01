@@ -22,7 +22,7 @@ const uint8_t PIN_LEFT   = 2;
 const uint8_t PIN_RIGHT  = 3;
 const uint8_t PIN_ROTATE = 4;
 const uint8_t PIN_DOWN   = 5;
-const uint8_t PIN_DROP   = 6;
+const uint8_t PIN_DROP   = 7;
 // ---------- button handling ----------
 const uint32_t DEBOUNCE_MS   = 15;
 const uint32_t REPEAT_DELAY  = 170;  // hold this long before auto-repeat...

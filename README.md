@@ -19,7 +19,7 @@
 | D3 | Right | yes |
 | D4 | Rotate | no |
 | D5 | Soft drop (down) | yes |
-| D6 | Hard drop (the old SPACE key) | no |
+| D7 | Hard drop (the old SPACE key) | no |
 
 **No buttons yet?** Open the Serial Monitor at 115200 baud and type
 `a` left, `d` right, `w` rotate, `s` down, `x` hard drop, then press Enter.
