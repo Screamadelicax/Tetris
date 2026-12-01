@@ -1,6 +1,6 @@
 #pragma once
 
-// UNO R4: D6 melody, D7 bass, D8 arpeggio, D9 percussion.
+// UNO R4: D9 melody, D10 bass, D11 arpeggio, D12 percussion.
 bool musicBegin();
 void musicUpdate(); // Call regularly in loop(); prepares the next four bars.
 void musicPlayResult(bool won); // Stop the song, play a short result cue, then stop.

@@ -23,7 +23,9 @@ const uint8_t PIN_LEFT   = 2;
 const uint8_t PIN_RIGHT  = 3;
 const uint8_t PIN_ROTATE = 4;
 const uint8_t PIN_DOWN   = 5;
+const uint8_t PIN_MOTOR  = 6;
 const uint8_t PIN_DROP   = 7;
+const uint32_t MOTOR_PULSE_MS = 100;
 // ---------- button handling ----------
 const uint32_t DEBOUNCE_MS   = 15;
 const uint32_t REPEAT_DELAY  = 170;  // hold this long before auto-repeat...
@@ -100,6 +102,8 @@ uint16_t reportedLines = 0;
 bool versusResultShown = false;
 bool versusMusicStarted = false;
 bool resultSoundPlayed = false;
+bool motorPulseActive = false;
+uint32_t motorPulseEndsAt = 0;
 uint8_t connectionFrame = 255;
 uint32_t versusLoadingUntil = 0;
 tetris::Game game;
@@ -116,6 +120,19 @@ void playResultSound(bool won) {
   if (resultSoundPlayed) return;
   musicPlayResult(won);
   resultSoundPlayed = true;
+}
+
+void startMotorPulse(uint32_t now) {
+  digitalWrite(PIN_MOTOR, HIGH);
+  motorPulseEndsAt = now + MOTOR_PULSE_MS;
+  motorPulseActive = true;
+}
+
+void updateMotor(uint32_t now) {
+  if (motorPulseActive && (int32_t)(now - motorPulseEndsAt) >= 0) {
+    digitalWrite(PIN_MOTOR, LOW);
+    motorPulseActive = false;
+  }
 }
 
 void drawMenu() {
@@ -199,6 +216,8 @@ void setup() {
   Serial.begin(115200);
   matrix.begin();
   for (uint8_t i = 0; i < NUM_BUTTONS; i++) pinMode(buttons[i].pin, INPUT_PULLUP);
+  pinMode(PIN_MOTOR, OUTPUT);
+  digitalWrite(PIN_MOTOR, LOW);
 
   // Floating analog pin + timing = a different piece order each power-up.
   randomSeed(analogRead(A0) ^ micros());
@@ -212,6 +231,7 @@ void setup() {
 void loop() {
   musicUpdate();
   uint32_t now = millis();
+  updateMotor(now);
   uint8_t actions = pollButtons(now) | pollSerial();
 
   if (versusMenu) {
@@ -299,6 +319,7 @@ void loop() {
         Serial.println(F("Press any button to play again."));
       }
     } else if (lastState == tetris::CLEARING) {
+      startMotorPulse(now);
       Serial.print(F("Lines: ")); Serial.print(game.lines());
       Serial.print(F("  Score: ")); Serial.println(game.score());
     }

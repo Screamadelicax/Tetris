@@ -19,9 +19,13 @@
 | D3 | Right | yes |
 | D4 | Rotate | no |
 | D5 | Soft drop (down) | yes |
+| D6 | Motor vibration on line clear | — |
 | D7 | Hard drop (the old SPACE key) | no |
 
 Four passive buzzers connect to D9–D12 (melody, bass, arpeggio, percussion).
+Use D6 to control the vibration motor through a suitable transistor/MOSFET
+driver with a flyback diode; do not connect the motor directly to the Arduino
+pin. The motor pulses briefly when a line clear starts.
 The game music starts when a game begins; winning or losing plays a short cue
 and then stops the music. Connect all grounds together and use suitable
 current-limiting or driver circuitry for the buzzers.

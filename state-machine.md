@@ -37,6 +37,7 @@ several independent state machines. `Game::State` and
 | `versus.begin(now, random)` / `versus.update(now, game)` | Start and service Versus networking. |
 | `versus.sendGarbage(count)` | Send one garbage row per newly cleared line. |
 | `versus.sendLoss()` | Notify the opponent that this board lost. |
+| D6 motor pulse | Briefly set HIGH when the local game enters `CLEARING`. |
 | Serial messages | Report mode, connection, line-clear, and win/loss events. |
 
 ### State variables and initialization
@@ -90,7 +91,7 @@ stateDiagram-v2
     S1_CONNECT --> S0_MENU: reset / reinitialize controller
 
     S2_SINGLE_PLAY --> S2_SINGLE_PLAY: actions or gravity, gameState=PLAYING / game.update, render
-    S2_SINGLE_PLAY --> S3_SINGLE_CLEAR: gameState=CLEARING / render flashing rows
+    S2_SINGLE_PLAY --> S3_SINGLE_CLEAR: gameState=CLEARING / pulse D6, render flashing rows
     S2_SINGLE_PLAY --> S6_SINGLE_OVER: gameState=GAME_OVER / render game-over, print result
     S3_SINGLE_CLEAR --> S2_SINGLE_PLAY: clear timer expires and gameState=PLAYING / collapse and spawn handled by Game
     S3_SINGLE_CLEAR --> S6_SINGLE_OVER: next piece does not fit / render game-over
@@ -99,7 +100,7 @@ stateDiagram-v2
     S6_SINGLE_OVER --> S0_MENU: reset / reinitialize controller
 
     S4_VERSUS_PLAY --> S4_VERSUS_PLAY: actions, gravity, or receive G<n> / versus.update, game.update, render
-    S4_VERSUS_PLAY --> S5_VERSUS_CLEAR: gameState=CLEARING / send garbage for new lines, render flashing rows
+    S4_VERSUS_PLAY --> S5_VERSUS_CLEAR: gameState=CLEARING / pulse D6, send garbage for new lines, render flashing rows
     S4_VERSUS_PLAY --> S8_VERSUS_LOSS: gameState=GAME_OVER / send L, hold loss screen
     S4_VERSUS_PLAY --> S7_VERSUS_WIN: versusState=FINISHED and opponentWon / hold win screen
     S5_VERSUS_CLEAR --> S4_VERSUS_PLAY: clear timer expires and gameState=PLAYING / collapse and spawn handled by Game
