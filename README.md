@@ -21,6 +21,11 @@
 | D5 | Soft drop (down) | yes |
 | D7 | Hard drop (the old SPACE key) | no |
 
+Four passive buzzers connect to D9–D12 (melody, bass, arpeggio, percussion).
+The game music starts when a game begins; winning or losing plays a short cue
+and then stops the music. Connect all grounds together and use suitable
+current-limiting or driver circuitry for the buzzers.
+
 **No buttons yet?** Open the Serial Monitor at 115200 baud and type
 `a` left, `d` right, `w` rotate, `s` down, `x` hard drop, then press Enter.
 

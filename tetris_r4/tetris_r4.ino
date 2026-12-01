@@ -14,6 +14,7 @@
 #include "Arduino_LED_Matrix.h"
 #include "TetrisGame.h"
 #include "VersusGame.h"
+#include "audio.h"
 
 #define FLIP_180 0
 
@@ -97,12 +98,25 @@ bool versusMenu = true;
 bool menuChoiceVersus = false;
 uint16_t reportedLines = 0;
 bool versusResultShown = false;
+bool versusMusicStarted = false;
+bool resultSoundPlayed = false;
 uint8_t connectionFrame = 255;
 uint32_t versusLoadingUntil = 0;
 tetris::Game game;
 tetris::VersusGame versus;
 long gameRandom(long n);
 void drawRows(const uint8_t rows[tetris::H]);
+
+void startGameMusic() {
+  resultSoundPlayed = false;
+  if (!musicBegin()) Serial.println(F("ERROR STARTING MUSIC!"));
+}
+
+void playResultSound(bool won) {
+  if (resultSoundPlayed) return;
+  musicPlayResult(won);
+  resultSoundPlayed = true;
+}
 
 void drawMenu() {
   uint8_t rows[tetris::H] = {0};
@@ -196,6 +210,7 @@ void setup() {
 }
 
 void loop() {
+  musicUpdate();
   uint32_t now = millis();
   uint8_t actions = pollButtons(now) | pollSerial();
 
@@ -210,6 +225,8 @@ void loop() {
         versusMenu = false;
         reportedLines = 0;
         versusResultShown = false;
+        versusMusicStarted = false;
+        resultSoundPlayed = false;
         connectionFrame = 255;
         versus.begin(now, gameRandom);
         uint32_t loadingStart = millis();
@@ -219,16 +236,25 @@ void loop() {
       } else {
         versusMenu = false;
         game.begin(now, gameRandom);
+        startGameMusic();
       }
     }
     return;
   }
 
-  if (selectedMode == MODE_VERSUS) versus.update(now, game);
+  if (selectedMode == MODE_VERSUS) {
+    versus.update(now, game);
+    if (versus.state() == tetris::VersusGame::PLAYING && !versusMusicStarted) {
+      startGameMusic();
+      versusMusicStarted = true;
+    }
+  }
   if (selectedMode == MODE_VERSUS &&
       versus.state() == tetris::VersusGame::FINISHED) {
     if (!versusResultShown) {
-      showVersusResult(versus.opponentWon());
+      bool won = versus.opponentWon();
+      showVersusResult(won);
+      playResultSound(won);
       versusResultShown = true;
     }
     return;
@@ -242,7 +268,11 @@ void loop() {
     return;
   }
 
+  tetris::State previousState = lastState;
   game.update(now, actions);
+  if (previousState == tetris::GAME_OVER && game.state() == tetris::PLAYING) {
+    startGameMusic();
+  }
   if (selectedMode == MODE_VERSUS && game.lines() > reportedLines) {
     versus.sendGarbage(game.lines() - reportedLines);
     reportedLines = game.lines();
@@ -261,9 +291,11 @@ void loop() {
       Serial.print(F("Game over! Score: ")); Serial.print(game.score());
       Serial.print(F("  Lines: "));         Serial.println(game.lines());
       if (selectedMode == MODE_VERSUS) {
+        playResultSound(false);
         versus.sendLoss();
         Serial.println(F("You lose. Reset the board to play again."));
       } else {
+        playResultSound(false);
         Serial.println(F("Press any button to play again."));
       }
     } else if (lastState == tetris::CLEARING) {
