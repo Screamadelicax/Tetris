@@ -34,9 +34,11 @@ struct Output {
   unsigned int channel;
 };
 
+const unsigned int SCHEDULER_CHANNEL = 3;
+
 const Output outputs[MUSIC_VOICES] = {
   {R_GPT2, 31, 0x06d, 3, 3, 2},  // D9: melody.
-  {R_GPT4, 30, 0x07d, 1, 3, 4},  // D10: bass.
+  {R_GPT7, 30, 0x095, 1, 3, 7},  // D10: bass.
   {R_GPT5, 29, 0x085, 4, 11, 5}, // D11: arpeggio.
   {R_GPT6, 28, 0x08d, 4, 10, 6}, // D12: percussion.
 };
@@ -133,11 +135,9 @@ void configureAudioHardware() {
   for (unsigned int voice = 0; voice < MUSIC_VOICES; ++voice) {
     const Output& out = outputs[voice];
     R_PFS->PORT[out.port].PIN[out.pin].PmnPFS = (1 << R_PFS_PORT_PIN_PmnPFS_PDR_Pos);
-    FspTimer::set_timer_is_used(GPT_TIMER, out.channel);
     configureGPT(out.timer, 2);
     configureMCUInterrupt(out.irq, out.event, handlers[voice]);
   }
-  FspTimer::set_timer_is_used(GPT_TIMER, 3);
   configureGPT(R_GPT3, 3);
   configureMCUInterrupt(NOTE_INT, 0x075, &noteISR);
 }
@@ -293,6 +293,13 @@ void noteISR() {
   }
 }
 } // namespace
+
+void musicReserveTimers() {
+  for (unsigned int voice = 0; voice < MUSIC_VOICES; ++voice) {
+    FspTimer::set_timer_is_used(GPT_TIMER, outputs[voice].channel);
+  }
+  FspTimer::set_timer_is_used(GPT_TIMER, SCHEDULER_CHANNEL);
+}
 
 bool musicBegin() {
   R_MSTP->MSTPCRD_b.MSTPD6 = 0;

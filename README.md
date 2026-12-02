@@ -15,8 +15,8 @@
 
 | Pin | Button | Held = auto-repeat? |
 |---|---|---|
-| D2 | Left | yes |
-| D3 | Right | yes |
+| D2 | Right | yes |
+| D3 | Left | yes |
 | D4 | Rotate | no |
 | D5 | Soft drop (down) | yes |
 | D6 | Motor vibration on line clear | — |

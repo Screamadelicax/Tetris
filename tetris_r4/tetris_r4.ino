@@ -19,8 +19,8 @@
 #define FLIP_180 0
 
 // ---------- pins ----------
-const uint8_t PIN_LEFT   = 2;
-const uint8_t PIN_RIGHT  = 3;
+const uint8_t PIN_LEFT   = 3;
+const uint8_t PIN_RIGHT  = 2;
 const uint8_t PIN_ROTATE = 4;
 const uint8_t PIN_DOWN   = 5;
 const uint8_t PIN_MOTOR  = 6;
@@ -214,6 +214,7 @@ tetris::State lastState;
 
 void setup() {
   Serial.begin(115200);
+  musicReserveTimers();
   matrix.begin();
   for (uint8_t i = 0; i < NUM_BUTTONS; i++) pinMode(buttons[i].pin, INPUT_PULLUP);
   pinMode(PIN_MOTOR, OUTPUT);
