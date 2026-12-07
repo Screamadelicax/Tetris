@@ -402,14 +402,24 @@ bool testMusicLoading() {
     return finishTest();
   }
 
-  // keep the player fed: it must go through sections 0, 1, 2 without stopping
+  // Load section 2 while section 1 is playing, then stop servicing the player.
   expectEqual(sections[activeSlot].index, 0, "section playing right after the start");
   unsigned int last = 0;
   bool inOrder = true, kept = true;
   uint32_t start = millis();
+  while (millis() - start < 15000 && sections[activeSlot].index < 1) {
+    kept = kept && musicIsPlaying();
+  }
+  unsigned int index = sections[activeSlot].index;
+  if (index != last) {
+    inOrder = inOrder && index == last + 1;
+    last = index;
+  }
+  kept = kept && musicIsPlaying();
+  if (index == 1) musicUpdate();
+
   while (millis() - start < 15000 && sections[activeSlot].index < 2) {
-    musicUpdate();
-    unsigned int index = sections[activeSlot].index;
+    index = sections[activeSlot].index;
     if (index != last) {
       inOrder = inOrder && index == last + 1;
       last = index;

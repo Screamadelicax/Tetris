@@ -11,7 +11,7 @@
 // The game logic lives in TetrisGame.h; versus networking lives in VersusGame.h.
 // This file only handles the hardware: buttons, Serial and the LED matrix.
 
-// #define TESTING // uncomment to test
+#define TESTING // uncomment to test
 
 #include "Arduino_LED_Matrix.h"
 #include "TetrisGame.h"
