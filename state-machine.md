@@ -13,6 +13,12 @@ The sketch's global `updateSM(now, actions)` advances this controller state
 and coordinates game, network, display, and result effects; the separate
 `VersusGame::updateSM(now, game)` advances only its networking sub-state.
 
+Single-player and versus games share the gameplay states `S2 PLAY` and
+`S3 CLEAR`. The state variable `selectedMode` records which mode was chosen in
+the menu and decides the mode-specific behavior inside those states: whether
+the network is serviced, whether cleared lines are sent to the opponent, and
+which end state follows a game over.
+
 ## Interface and state variables
 
 ### Inputs
@@ -49,7 +55,7 @@ and coordinates game, network, display, and result effects; the separate
 |---|---|---|
 | `controlState` | `S0_MENU` during `setup()` | Current main FSM state; `S0_MENU` is the start state and `updateSM()` advances it. |
 | `modeChoice` | `MODE_SINGLE` / `menuChoiceVersus = false` | Current menu selection. Left/right toggles it. |
-| `selectedMode` | `MODE_SINGLE` | Mode used after menu confirmation. |
+| `selectedMode` | `MODE_SINGLE` | Mode chosen at menu confirmation (`1P` or `2P`). Guards the versus-only behavior in `S2 PLAY` and `S3 CLEAR` and selects the end state after a game over. |
 | `reportedLines` | `0` | Last local line count reported to the opponent. |
 | `game` | Constructed, then initialized by `game.begin()` | Local board, piece, score, and game state. |
 | `versus` | Constructed, then initialized by `versus.begin()` only in 2P mode | Wi-Fi, UDP, opponent, and connection state machine. |
@@ -64,13 +70,11 @@ States are numbered and named concisely:
 
 - **S0 MENU** — choose 1P or 2P.
 - **S1 CONNECT** — wait for a Versus opponent.
-- **S2 SINGLE PLAY** — run the local game in single-player mode.
-- **S3 SINGLE CLEAR** — show the local line-clear animation.
-- **S4 VERSUS PLAY** — run the local game and network service.
-- **S5 VERSUS CLEAR** — show the line-clear animation while networking remains active.
-- **S6 SINGLE OVER** — show game-over output and wait for restart.
-- **S7 VERSUS WIN** — opponent reported loss; hold until reset.
-- **S8 VERSUS LOSS** — local game reached game-over; hold until reset.
+- **S2 PLAY** — run the local game; in 2P mode also service the network.
+- **S3 CLEAR** — show the line-clear animation; in 2P mode networking remains active.
+- **S4 SINGLE OVER** — show game-over output and wait for restart.
+- **S5 VERSUS WIN** — opponent reported loss; hold until reset.
+- **S6 VERSUS LOSS** — local game reached game-over; hold until reset.
 
 ```mermaid
 stateDiagram-v2
@@ -78,40 +82,34 @@ stateDiagram-v2
 
     state "S0 MENU" as S0_MENU
     state "S1 CONNECT" as S1_CONNECT
-    state "S2 SINGLE PLAY" as S2_SINGLE_PLAY
-    state "S3 SINGLE CLEAR" as S3_SINGLE_CLEAR
-    state "S4 VERSUS PLAY" as S4_VERSUS_PLAY
-    state "S5 VERSUS CLEAR" as S5_VERSUS_CLEAR
-    state "S6 SINGLE OVER" as S6_SINGLE_OVER
-    state "S7 VERSUS WIN" as S7_VERSUS_WIN
-    state "S8 VERSUS LOSS" as S8_VERSUS_LOSS
+    state "S2 PLAY" as S2_PLAY
+    state "S3 CLEAR" as S3_CLEAR
+    state "S4 SINGLE OVER" as S4_SINGLE_OVER
+    state "S5 VERSUS WIN" as S5_VERSUS_WIN
+    state "S6 VERSUS LOSS" as S6_VERSUS_LOSS
 
     S0_MENU --> S0_MENU: actions LEFT/RIGHT / toggle modeChoice, drawMenu
-    S0_MENU --> S2_SINGLE_PLAY: actions ROTATE and modeChoice=1P / selectedMode=1P, game.begin
+    S0_MENU --> S2_PLAY: actions ROTATE and modeChoice=1P / selectedMode=1P, game.begin
     S0_MENU --> S1_CONNECT: actions ROTATE and modeChoice=2P / selectedMode=2P, versus.begin, show connection
 
     S1_CONNECT --> S1_CONNECT: Wi-Fi setup, join, retry, or peer discovery is pending / service one bounded network step
-    S1_CONNECT --> S4_VERSUS_PLAY: opponent discovered / versus PLAYING, game.begin
+    S1_CONNECT --> S2_PLAY: opponent discovered / versus PLAYING, game.begin
     S1_CONNECT --> S0_MENU: reset / reinitialize controller
 
-    S2_SINGLE_PLAY --> S2_SINGLE_PLAY: actions or gravity, gameState=PLAYING / game.update, render
-    S2_SINGLE_PLAY --> S3_SINGLE_CLEAR: gameState=CLEARING / pulse D6, render flashing rows
-    S2_SINGLE_PLAY --> S6_SINGLE_OVER: gameState=GAME_OVER / render game-over, print result
-    S3_SINGLE_CLEAR --> S2_SINGLE_PLAY: clear timer expires and gameState=PLAYING / collapse and spawn handled by Game
-    S3_SINGLE_CLEAR --> S6_SINGLE_OVER: next piece does not fit / render game-over
-    S6_SINGLE_OVER --> S6_SINGLE_OVER: action before 1 s / ignore restart
-    S6_SINGLE_OVER --> S2_SINGLE_PLAY: action after 1 s / game.begin
-    S6_SINGLE_OVER --> S0_MENU: reset / reinitialize controller
-
-    S4_VERSUS_PLAY --> S4_VERSUS_PLAY: actions, gravity, or receive G<n> / versus.update, game.update, render
-    S4_VERSUS_PLAY --> S5_VERSUS_CLEAR: gameState=CLEARING / pulse D6, send garbage for new lines, render flashing rows
-    S4_VERSUS_PLAY --> S8_VERSUS_LOSS: gameState=GAME_OVER / send L, hold loss screen
-    S4_VERSUS_PLAY --> S7_VERSUS_WIN: versusState=FINISHED and opponentWon / hold win screen
-    S5_VERSUS_CLEAR --> S4_VERSUS_PLAY: clear timer expires and gameState=PLAYING / collapse and spawn handled by Game
-    S5_VERSUS_CLEAR --> S8_VERSUS_LOSS: garbage or next piece causes GAME_OVER / send L
-    S5_VERSUS_CLEAR --> S7_VERSUS_WIN: receive L / hold win screen
-    S7_VERSUS_WIN --> S0_MENU: reset / reinitialize controller
-    S8_VERSUS_LOSS --> S0_MENU: reset / reinitialize controller
+    S2_PLAY --> S2_PLAY: actions or gravity, gameState=PLAYING / game.update, render, and if selectedMode=2P versus.updateSM
+    S2_PLAY --> S3_CLEAR: gameState=CLEARING / pulse D6, render flashing rows, and if selectedMode=2P send garbage for new lines
+    S2_PLAY --> S4_SINGLE_OVER: selectedMode=1P and gameState=GAME_OVER / render game-over, print result
+    S2_PLAY --> S6_VERSUS_LOSS: selectedMode=2P and gameState=GAME_OVER / send L, hold loss screen
+    S2_PLAY --> S5_VERSUS_WIN: selectedMode=2P and versusState=FINISHED and opponentWon / hold win screen
+    S3_CLEAR --> S2_PLAY: clear timer expires and gameState=PLAYING / collapse and spawn handled by Game
+    S3_CLEAR --> S4_SINGLE_OVER: selectedMode=1P and next piece does not fit / render game-over
+    S3_CLEAR --> S6_VERSUS_LOSS: selectedMode=2P and garbage or next piece causes GAME_OVER / send L
+    S3_CLEAR --> S5_VERSUS_WIN: selectedMode=2P and receive L / hold win screen
+    S4_SINGLE_OVER --> S4_SINGLE_OVER: action before 1 s / ignore restart
+    S4_SINGLE_OVER --> S2_PLAY: action after 1 s / game.begin
+    S4_SINGLE_OVER --> S0_MENU: reset / reinitialize controller
+    S5_VERSUS_WIN --> S0_MENU: reset / reinitialize controller
+    S6_VERSUS_LOSS --> S0_MENU: reset / reinitialize controller
 ```
 
 ## Design notes
@@ -121,12 +119,13 @@ stateDiagram-v2
 2. `S1_CONNECT` does not call `game.update()` until an opponent is found.
    This matches the implementation: the board shows the connection screen
    while `VersusGame` handles Wi-Fi retry and UDP discovery.
-3. In `S4_VERSUS_PLAY` and `S5_VERSUS_CLEAR`, each increase in
-   `gameLines` above `reportedLines` produces `versus.sendGarbage(delta)`,
-   then `reportedLines` is updated.
+3. In `S2_PLAY` and `S3_CLEAR` with `selectedMode = MODE_VERSUS`, each
+   increase in `gameLines` above `reportedLines` produces
+   `versus.sendGarbage(delta)`, then `reportedLines` is updated. With
+   `selectedMode = MODE_SINGLE` no network output is produced.
 4. The lower-level `Game` state transitions are internal details of the
-   `S2`–`S6` and `S4`–`S8` controller states: piece movement and gravity stay
-   in `PLAYING`, line flashing stays in `CLEARING`, and a full board enters
+   `S2`–`S4` and `S6` controller states: piece movement and gravity stay in
+   `PLAYING`, line flashing stays in `CLEARING`, and a full board enters
    `GAME_OVER`.
 
 ## Versus connection sub-state machine
