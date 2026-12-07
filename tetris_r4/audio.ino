@@ -1,5 +1,3 @@
-#include <string.h>
-#include <Arduino.h>
 #include <FspTimer.h>
 #include "audio.h"
 #include "music.h"
@@ -10,14 +8,15 @@
 #define GPT_START(r_gpt) ((r_gpt)->GTCR_b.CST = 1)
 
 namespace {
-constexpr unsigned int CLOCKFREQ = 3000000; // 48 MHz / 16.
-constexpr unsigned int NOTE_INT = 27;
+const int CLOCKFREQ = 3000000; // 48 MHz / 16.
+const unsigned int PIN_INT = 31;
+const unsigned int NOTE_INT = 29;
 constexpr unsigned int SCHEDULER_TICKS = 750; // 48 MHz / 64 / 1000 Hz.
 
 struct Track {
-  int frequencies[MUSIC_NOTE_CAPACITY];
-  int durations[MUSIC_NOTE_CAPACITY];
-  unsigned int length;
+  int noteFrequencies[MUSIC_NOTE_CAPACITY];
+  int noteDurations[MUSIC_NOTE_CAPACITY];
+  int songLen;
 };
 
 struct Section {
@@ -37,29 +36,21 @@ struct Output {
 const unsigned int SCHEDULER_CHANNEL = 3;
 
 const Output outputs[MUSIC_VOICES] = {
-  {R_GPT2, 31, 0x06d, 3, 3, 2},  // D9: melody.
+  {R_GPT2, PIN_INT, 0x06d, 3, 3, 2},  // D9: melody.
   {R_GPT7, 30, 0x095, 1, 3, 7},  // D10: bass.
-  {R_GPT5, 29, 0x085, 4, 11, 5}, // D11: arpeggio.
-  {R_GPT6, 28, 0x08d, 4, 10, 6}, // D12: percussion.
+  {R_GPT5, 28, 0x085, 4, 11, 5}, // D11: arpeggio.
+  {R_GPT6, 27, 0x08d, 4, 10, 6}, // D12: percussion.
 };
 
-struct CueNote {
-  int frequency;
-  unsigned int duration;
-};
-
-const CueNote WIN_CUE[] = {
-  {784, 130}, {988, 130}, {1175, 130}, {1568, 320},
-};
-const CueNote LOSE_CUE[] = {
-  {659, 180}, {523, 180}, {392, 360},
-};
+const int WIN_FREQUENCIES[] = {784, 988, 1175, 1568};
+const int WIN_DURATIONS[] = {130, 130, 130, 320};
+const int LOSE_FREQUENCIES[] = {659, 523, 392};
+const int LOSE_DURATIONS[] = {180, 180, 360};
 
 Section sections[2];
 volatile unsigned int activeSlot = 0;
 volatile bool running = false;
 volatile bool resultPlaying = false;
-volatile bool resultWon = false;
 volatile bool nextReady = false;
 volatile bool needsPreparation = false;
 bool waitingForSection = false;
@@ -67,56 +58,56 @@ unsigned int sectionRemaining = 0;
 unsigned int positions[MUSIC_VOICES];
 unsigned int remaining[MUSIC_VOICES];
 unsigned int gateRemaining[3];
-unsigned int resultNoteIndex = 0;
+const int* noteFrequencies = LOSE_FREQUENCIES;
+const int* noteDurations = LOSE_DURATIONS;
+int songLen = 0;
+int songPos = 0;
 int drumTrigger = 0;
 unsigned int drumAge = 0;
 unsigned int drumHit = 0;
 
-// Copied from lab4.h.
 inline void clearIRQ(unsigned int cpu_int_id) {
-  R_ICU->IELSR_b[cpu_int_id].IR = 0;
-  NVIC_ClearPendingIRQ((IRQn_Type) cpu_int_id);
+    R_ICU->IELSR_b[cpu_int_id].IR = 0;
+    NVIC_ClearPendingIRQ((IRQn_Type) cpu_int_id);
 }
 
-// Copied from gpt.ino.
 void configureMCUInterrupt(unsigned int cpu_int_id, unsigned int IELS_bits, void(* isr)()) {
   R_ICU->IELSR[cpu_int_id] = IELS_bits << R_ICU_IELSR_IELS_Pos;
-  NVIC_SetVector((IRQn_Type) cpu_int_id, (uint32_t) isr);
-  NVIC_SetPriority((IRQn_Type) cpu_int_id, 14);
+  NVIC_SetVector((IRQn_Type) cpu_int_id, (uint32_t) isr); // set vector entry to our handler
+  NVIC_SetPriority((IRQn_Type) cpu_int_id, 14); // Priority lower than Serial (12)
   NVIC_EnableIRQ((IRQn_Type) cpu_int_id);
 }
 
-// Copied from gpt.ino; use bit 24 for RA4M1 TPCS.
 void configureGPT(R_GPT0_Type* r_gpt, unsigned int TPCS_bits) {
   GPT_OFF(r_gpt);
-  r_gpt->GTSSR = (1 << R_GPT0_GTSSR_CSTRT_Pos);
-  r_gpt->GTPSR = (1 << R_GPT0_GTPSR_CSTOP_Pos);
+  // Make sure nobody else can start the count (see 22.2.5 and 22.2.6)
+  r_gpt->GTSSR = (1 << R_GPT0_GTSSR_CSTRT_Pos); // only started w/ software
+  r_gpt->GTPSR = (1 << R_GPT0_GTPSR_CSTOP_Pos); // only stopped w/ software
+
   r_gpt->GTCR = TPCS_bits << 24;
 }
 
 void startGPTcount(R_GPT0_Type* r_gpt, unsigned int ticks) {
   GPT_OFF(r_gpt);
-  r_gpt->GTCNT = 0;
-  r_gpt->GTPR = ticks - 1;
+  r_gpt->GTPR = ticks;
   GPT_START(r_gpt);
 }
 
-// The original playNote/stopPlay operations, applied to one selected output.
 void stopPlay(unsigned int voice) {
   const Output& out = outputs[voice];
   GPT_OFF(out.timer);
+  out.timer->GTCNT = 0;
   clearIRQ(out.irq);
   R_PFS->PORT[out.port].PIN[out.pin].PmnPFS_b.PODR = 0;
 }
 
-void playNote(unsigned int voice, int frequency) {
+void playNote(unsigned int voice, int freq) {
   stopPlay(voice);
-  if (frequency > 0) {
-    startGPTcount(outputs[voice].timer, CLOCKFREQ / (2U * frequency));
+  if (freq > 0) {
+    startGPTcount(outputs[voice].timer, CLOCKFREQ / (2 * freq));
   }
 }
 
-// Original pinISR: toggle a pin, keep the GPT running, clear its IRQ.
 void pinISR(unsigned int voice) {
   const Output& out = outputs[voice];
   R_PFS->PORT[out.port].PIN[out.pin].PmnPFS_b.PODR ^= 1;
@@ -142,21 +133,21 @@ void configureAudioHardware() {
   configureMCUInterrupt(NOTE_INT, 0x075, &noteISR);
 }
 
-const CueNote* activeCue(unsigned int& length) {
-  if (resultWon) {
-    length = sizeof(WIN_CUE) / sizeof(WIN_CUE[0]);
-    return WIN_CUE;
-  }
-  length = sizeof(LOSE_CUE) / sizeof(LOSE_CUE[0]);
-  return LOSE_CUE;
-}
+void resultNoteISR() {
+  const int GPT3_Hz = 46875;
 
-void startResultNote() {
-  unsigned int length;
-  const CueNote* cue = activeCue(length);
-  const CueNote& note = cue[resultNoteIndex];
-  remaining[0] = note.duration;
-  playNote(0, note.frequency);
+  stopPlay(0);
+  if (songPos >= songLen){
+    GPT_OFF(R_GPT3);
+    resultPlaying = false;
+    running = false;
+    return;
+  }
+  if (noteFrequencies[songPos] > 0) {
+    playNote(0, noteFrequencies[songPos]);
+  }
+  startGPTcount(R_GPT3, GPT3_Hz * noteDurations[songPos] / 1000);
+  songPos++;
 }
 
 void startDrum(int trigger) {
@@ -189,7 +180,6 @@ bool loadSection(unsigned int slot, unsigned int index) {
     const char* text = MUSIC[index][voice];
     unsigned int colons = 0;
     unsigned int count = 1;
-    // Keep the original parser unchanged, but check capacity before calling it.
     for (const char* p = text; *p; ++p) {
       if (*p == ':') ++colons;
       else if (colons == 2 && *p == ',') ++count;
@@ -197,18 +187,17 @@ bool loadSection(unsigned int slot, unsigned int index) {
     if (colons != 2 || count > MUSIC_NOTE_CAPACITY) return false;
 
     Track& track = section.voices[voice];
-    int length = rtttlToBuffers(text, track.frequencies, track.durations);
-    if (length <= 0 || (unsigned int) length > MUSIC_NOTE_CAPACITY) return false;
-    track.length = (unsigned int) length;
+    track.songLen = rtttlToBuffers(text, track.noteFrequencies, track.noteDurations);
+    if (track.songLen <= 0 || (unsigned int) track.songLen > MUSIC_NOTE_CAPACITY) return false;
     unsigned int total = 0;
-    for (unsigned int n = 0; n < track.length; ++n) {
-      int frequency = track.frequencies[n];
-      if (track.durations[n] <= 0 || frequency < 0) return false;
+    for (int n = 0; n < track.songLen; ++n) {
+      int frequency = track.noteFrequencies[n];
+      if (track.noteDurations[n] <= 0 || frequency < 0) return false;
       if (frequency > 0) {
         unsigned int ticks = CLOCKFREQ / (2U * frequency);
-        if (ticks == 0 || ticks > 65536U) return false;
+        if (ticks == 0 || ticks > 65535U) return false;
       }
-      total += (unsigned int) track.durations[n];
+      total += (unsigned int) track.noteDurations[n];
     }
     if (total != MUSIC_SECTION_MS) return false;
   }
@@ -218,12 +207,12 @@ bool loadSection(unsigned int slot, unsigned int index) {
 void startCurrentNote(unsigned int voice) {
   const Track& track = sections[activeSlot].voices[voice];
   unsigned int pos = positions[voice];
-  if (pos < track.length) {
-    remaining[voice] = (unsigned int) track.durations[pos];
-    if (voice == 3) startDrum(track.frequencies[pos]);
+  if (pos < (unsigned int) track.songLen) {
+    remaining[voice] = (unsigned int) track.noteDurations[pos];
+    if (voice == 3) startDrum(track.noteFrequencies[pos]);
     else {
       gateRemaining[voice] = remaining[voice] * MUSIC_GATE_PERCENT[voice] / 100;
-      playNote(voice, track.frequencies[pos]);
+      playNote(voice, track.noteFrequencies[pos]);
     }
   } else {
     remaining[voice] = 0;
@@ -253,18 +242,7 @@ void noteISR() {
   clearIRQ(NOTE_INT);
   if (!running) return;
   if (resultPlaying) {
-    if (remaining[0] > 0 && --remaining[0] == 0) {
-      unsigned int length;
-      activeCue(length);
-      if (++resultNoteIndex >= length) {
-        for (unsigned int voice = 0; voice < MUSIC_VOICES; ++voice) stopPlay(voice);
-        GPT_OFF(R_GPT3);
-        resultPlaying = false;
-        running = false;
-        return;
-      }
-      startResultNote();
-    }
+    resultNoteISR();
     return;
   }
   if (waitingForSection) {
@@ -315,7 +293,7 @@ bool musicBegin() {
   needsPreparation = false;
   running = true;
   startSection();
-  startGPTcount(R_GPT3, SCHEDULER_TICKS);
+  startGPTcount(R_GPT3, SCHEDULER_TICKS - 1);
   interrupts();
   return true;
 }
@@ -324,14 +302,17 @@ void musicPlayResult(bool won) {
   musicStop();
   R_MSTP->MSTPCRD_b.MSTPD6 = 0;
   configureAudioHardware();
+  configureGPT(R_GPT3, 5);
 
   noInterrupts();
-  resultWon = won;
-  resultNoteIndex = 0;
+  noteFrequencies = won ? WIN_FREQUENCIES : LOSE_FREQUENCIES;
+  noteDurations = won ? WIN_DURATIONS : LOSE_DURATIONS;
+  songLen = won ? sizeof(WIN_FREQUENCIES) / sizeof(WIN_FREQUENCIES[0])
+                : sizeof(LOSE_FREQUENCIES) / sizeof(LOSE_FREQUENCIES[0]);
+  songPos = 0;
   resultPlaying = true;
   running = true;
-  startResultNote();
-  startGPTcount(R_GPT3, SCHEDULER_TICKS);
+  resultNoteISR();
   interrupts();
 }
 
@@ -346,7 +327,7 @@ void musicUpdate() {
   // Parsing/allocation stays in the foreground; the ISRs only play ready data.
   if (!loadSection(slot, index)) {
     musicStop();
-    Serial.println("ERROR PARSING MUSIC SECTION!");
+    Serial.println("ERROR PARSING SONG!");
     return;
   }
   noInterrupts();
@@ -359,6 +340,7 @@ void musicStop() {
   noInterrupts();
   running = false;
   GPT_OFF(R_GPT3);
+  R_GPT3->GTCNT = 0;
   clearIRQ(NOTE_INT);
   NVIC_DisableIRQ((IRQn_Type) NOTE_INT);
   for (unsigned int voice = 0; voice < MUSIC_VOICES; ++voice) {
