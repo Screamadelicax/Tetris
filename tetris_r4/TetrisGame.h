@@ -54,6 +54,7 @@ public:
     score_ = 0; lines_ = 0;
     bagLeft_ = 0;
     clearMask_ = 0;
+    pendingGarbage_ = 0;
     lastFall_ = now;
     if (spawn()) setState(PLAYING, now); else setState(GAME_OVER, now);
   }
@@ -69,6 +70,8 @@ public:
       case CLEARING:
         if (now - since_ >= CLEAR_ANIM_MS) {
           collapseRows();
+          insertGarbageRows(pendingGarbage_, now, false);
+          pendingGarbage_ = 0;
           nextPiece(now);
         }
         return;
@@ -129,15 +132,11 @@ public:
   // Add opponent garbage at the bottom. Each row has one empty cell.
   void addGarbage(uint8_t count, uint32_t now) {
     if (state_ == GAME_OVER) return;
-    while (count--) {
-      for (int8_t r = 0; r < H - 1; r++) board_[r] = board_[r + 1];
-      uint8_t hole = rnd_ ? (uint8_t)rnd_(W) : 0;
-      board_[H - 1] = (uint8_t)(FULL_ROW & ~(1u << hole));
-      if (!fits(piece_)) {
-        setState(GAME_OVER, now);
-        return;
-      }
+    if (state_ == CLEARING) {
+      pendingGarbage_ += count;
+      return;
     }
+    insertGarbageRows(count, now, true);
   }
 
   // Gravity: starts at 800 ms per row, speeds up
@@ -190,6 +189,19 @@ public:
   }
 
 private:
+  void insertGarbageRows(uint16_t count, uint32_t now, bool checkPiece) {
+    while (count > 0) {
+      count--;
+      for (int8_t r = 0; r < H - 1; r++) board_[r] = board_[r + 1];
+      uint8_t hole = rnd_ ? (uint8_t)rnd_(W) : 0;
+      board_[H - 1] = (uint8_t)(FULL_ROW & ~(1u << hole));
+      if (checkPiece && !fits(piece_)) {
+        setState(GAME_OVER, now);
+        return;
+      }
+    }
+  }
+
   void setState(State s, uint32_t now) { state_ = s; since_ = now; }
 
   // 7-bag randomizer: every piece shows up once per 7 spawns, so you never
@@ -281,6 +293,7 @@ private:
   uint8_t bag_[7];
   uint8_t bagLeft_ = 0;
   uint16_t clearMask_ = 0;
+  uint16_t pendingGarbage_ = 0;
   State state_ = PLAYING;
   uint32_t since_ = 0, lastFall_ = 0;
   uint32_t score_ = 0;

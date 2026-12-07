@@ -639,6 +639,23 @@ bool testGame() {
     expectEqual(g.score(), 0, "score after the restart");
     if (!finishTest()) return false;
   }
+  { // B11
+    startTest("B11 CLEARING: defer incoming garbage until after the clear");
+    tetris::Game g;
+    newGame(g);
+    g.boardMutable()[BOTTOM] = ALL_BUT_COL4;
+    g.update(1, tetris::A_DROP);
+    g.addGarbage(1, 2);
+    expectGameState(g.state(), tetris::CLEARING);
+    expectRow(g.board()[BOTTOM], tetris::FULL_ROW, "clearing row remains unchanged during the animation");
+    expectRow(g.board()[BOTTOM - 1], COL4, "board rows are unchanged while garbage is pending");
+
+    g.update(1 + tetris::CLEAR_ANIM_MS, 0);
+    expectGameState(g.state(), tetris::PLAYING);
+    expectRow(g.board()[BOTTOM], (uint8_t)(tetris::FULL_ROW & ~1), "garbage row is applied after the clear");
+    expectRow(g.board()[BOTTOM - 1], COL4, "remaining board shifts before the garbage row is added");
+    if (!finishTest()) return false;
+  }
 
   { // C01
     startTest("C01 two rotations make a half turn, four return every piece to its start");

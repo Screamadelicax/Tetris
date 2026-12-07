@@ -44,7 +44,7 @@ A failing test reports the cause:
 
 | Level | Based on | Tests | Execution |
 |---|---|---|---|
-| Unit | Module designs; main state machine | 48 | Automated, on the board |
+| Unit | Module designs; main state machine | 49 | Automated, on the board |
 | Integration | Sequence diagrams | 5 | Automated, on the board |
 | System | Requirements | 13 | Manual, on the complete hardware |
 | Acceptance | User-facing behavior | 2 | Manual, with users |
@@ -125,6 +125,7 @@ sequence of pieces is known.
 | B08 | CLEARING to GAME_OVER; REQ-09 | The game ends if, after the clear, the next piece does not fit |
 | B09 | Game state GAME_OVER; REQ-10 | With no input, or with input 999 ms after the end, the game stays over |
 | B10 | GAME_OVER to PLAYING; REQ-10 | Input at 1000 ms restarts the game with an empty board and a score of zero |
+| B11 | Game state CLEARING; REQ-12 | Garbage received during the clear animation is deferred until the rows are removed, then applied without a false game over |
 | C01 | Rotation; REQ-03, REQ-04 | For each of the seven pieces: two rotations give a half turn about the pivot and four return the piece to its start; the square piece does not rotate |
 | C02 | Garbage rows; REQ-12 | For every hole position, a garbage row shifts the board up by one and has exactly one empty cell |
 | C03 | Row removal; REQ-08 | Clearing two rows that are not adjacent keeps the rows between and above them and moves them to the correct positions |
