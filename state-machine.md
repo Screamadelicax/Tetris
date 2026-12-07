@@ -34,7 +34,7 @@ several independent state machines. `Game::State` and
 | `game.begin(now, random)` | Initialize or restart the local game. |
 | `game.update(now, actions)` | Apply the current input to the local game. |
 | `game.render(now, rows)` / `drawRows(rows)` | Render gameplay, line-clear animation, or game-over score. |
-| `versus.begin(now, random)` / `versus.update(now, game)` | Start and service Versus networking. |
+| `versus.begin(now, random)` / `versus.updateSM(now, game)` | Initialize and update the Versus state machine. |
 | `versus.sendGarbage(count)` | Send one garbage row per newly cleared line. |
 | `versus.sendLoss()` | Notify the opponent that this board lost. |
 | D6 motor pulse | Briefly set HIGH when the local game enters `CLEARING`. |
@@ -49,7 +49,7 @@ several independent state machines. `Game::State` and
 | `selectedMode` | `MODE_SINGLE` | Mode used after menu confirmation. |
 | `reportedLines` | `0` | Last local line count reported to the opponent. |
 | `game` | Constructed, then initialized by `game.begin()` | Local board, piece, score, and game state. |
-| `versus` | Constructed, then initialized by `versus.begin()` only in 2P mode | Wi-Fi, UDP, opponent, and network state. |
+| `versus` | Constructed, then initialized by `versus.begin()` only in 2P mode | Wi-Fi, UDP, opponent, and connection state machine. |
 
 `reset` is handled as a re-entry event: it clears/reinitializes the
 controller variables, calls `game.begin()`, and returns to `S0_MENU`.
@@ -86,7 +86,7 @@ stateDiagram-v2
     S0_MENU --> S2_SINGLE_PLAY: actions ROTATE and modeChoice=1P / selectedMode=1P, game.begin
     S0_MENU --> S1_CONNECT: actions ROTATE and modeChoice=2P / selectedMode=2P, versus.begin, show connection
 
-    S1_CONNECT --> S1_CONNECT: Wi-Fi not ready / retry or keep discovering
+    S1_CONNECT --> S1_CONNECT: Wi-Fi setup, join, retry, or peer discovery is pending / service one bounded network step
     S1_CONNECT --> S4_VERSUS_PLAY: opponent discovered / versus PLAYING, game.begin
     S1_CONNECT --> S0_MENU: reset / reinitialize controller
 
@@ -124,3 +124,52 @@ stateDiagram-v2
    `S2`–`S6` and `S4`–`S8` controller states: piece movement and gravity stay
    in `PLAYING`, line flashing stays in `CLEARING`, and a full board enters
    `GAME_OVER`.
+
+## Versus connection sub-state machine
+
+The main controller remains in `S1 CONNECT` while this lower-level state
+machine advances. Each `VersusGame::updateSM()` call performs one connection
+step; the board can continue polling controls, updating music, drawing the
+connection animation, and refreshing the watchdog between steps.
+
+```mermaid
+stateDiagram-v2
+    [*] --> MODEM_INIT
+
+    state "Initialize modem" as MODEM_INIT
+    state "Start Wi-Fi join" as WIFI_START
+    state "Poll Wi-Fi status" as WIFI_WAIT
+    state "Read device ID" as DEVICE_ID_READ
+    state "Start UDP" as UDP_START
+    state "Discover opponent" as DISCOVER
+    state "Retry backoff" as RETRY_WAIT
+    state "Versus active" as ACTIVE
+    state "Finished" as FINISHED
+
+    MODEM_INIT --> WIFI_START: T1 modem responds / set 250 ms command timeout
+    MODEM_INIT --> RETRY_WAIT: T11 modem init fails / log error, retry after 5 s
+    WIFI_START --> WIFI_WAIT: T2 issue Wi-Fi join / set begin wait to 1 ms
+    WIFI_WAIT --> DEVICE_ID_READ: T3 status is WL_CONNECTED
+    WIFI_WAIT --> RETRY_WAIT: T11 15 s connection deadline expires
+    DEVICE_ID_READ --> UDP_START: T4 valid MAC address read
+    DEVICE_ID_READ --> RETRY_WAIT: T11 MAC address unavailable / log error
+    UDP_START --> DISCOVER: T5 UDP socket opens
+    UDP_START --> RETRY_WAIT: T11 UDP socket fails / log error
+    DISCOVER --> DISCOVER: no peer packet or broadcast send error / keep servicing and log send errors
+    DISCOVER --> RETRY_WAIT: T11 Wi-Fi disconnects / stop UDP and schedule retry
+    DISCOVER --> ACTIVE: T7/T8 receive another board's H/A handshake; T12 enter play
+    RETRY_WAIT --> MODEM_INIT: T6 5 s backoff expires
+    ACTIVE --> FINISHED: T9 local game over / send L packet
+    ACTIVE --> FINISHED: T10 receive opponent's L packet / declare win
+```
+
+Every runtime transition in this sub-state machine is annotated with its
+transition ID at the corresponding assignment in
+[`VersusGame.h`](./tetris_r4/VersusGame.h). `WiFi.begin()` is configured to
+return after its initial status check; subsequent connection checks happen
+from `WIFI_WAIT`. WiFiS3 modem command reads use a 250 ms timeout, and UDP
+packet processing is limited to one packet per update.
+
+The connection deadline (15 s) and retry backoff (5 s) are application
+timers, not watchdog settings. The 4 s watchdog remains a main-loop health
+check; it is refreshed only after `loopOnce()` returns.

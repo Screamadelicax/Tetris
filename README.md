@@ -16,6 +16,9 @@
 The sketch enables the UNO R4's hardware watchdog with a 4-second timeout.
 If a main-loop iteration gets stuck and does not finish in time, the board resets.
 The watchdog library is included with the Arduino UNO R4 board package.
+Versus Wi-Fi setup uses bounded modem-command waits and polls connection status
+from the main loop, so waiting for a hotspot does not require extending the
+watchdog timeout.
 
 | Pin | Button | Held = auto-repeat? |
 |---|---|---|
@@ -49,6 +52,9 @@ the opponent. A versus game ends when one board reaches the top; reset either
 board to return to the mode menu.
 The winner's matrix displays a large `W`, and the loser's matrix displays a
 large `L`.
+Wi-Fi joins are polled for up to 15 seconds per attempt, with a 5-second
+backoff before retrying. The connection and retry stages are documented in
+[state-machine.md](./state-machine.md).
 
 ## Game states (FSM)
 `PLAYING` → (piece locks with full rows) → `CLEARING` (rows flash 450 ms) → `PLAYING`

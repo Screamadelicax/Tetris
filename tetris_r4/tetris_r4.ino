@@ -32,7 +32,7 @@ const uint32_t DEBOUNCE_MS   = 15;
 const uint32_t REPEAT_DELAY  = 170;  // hold this long before auto-repeat...
 const uint32_t REPEAT_EVERY  = 60;   // ...then repeat this often
 const uint32_t VERSUS_LOADING_MS = 1200;
-const uint32_t WATCHDOG_TIMEOUT_MS = 20000;
+const uint32_t WATCHDOG_TIMEOUT_MS = 4000;
 
 struct Button {
   uint8_t pin;
@@ -272,7 +272,7 @@ void loopOnce() {
   }
 
   if (selectedMode == MODE_VERSUS) {
-    versus.update(now, game);
+    versus.updateSM(now, game);
     if (versus.state() == tetris::VersusGame::PLAYING && !versusMusicStarted) {
       startGameMusic();
       versusMusicStarted = true;
