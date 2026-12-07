@@ -11,11 +11,16 @@
 // The game logic lives in TetrisGame.h; versus networking lives in VersusGame.h.
 // This file only handles the hardware: buttons, Serial and the LED matrix.
 
+// #define TESTING // uncomment to test
+
 #include "Arduino_LED_Matrix.h"
 #include "TetrisGame.h"
 #include "VersusGame.h"
 #include "audio.h"
 #include <WDT.h>
+#ifdef TESTING
+#include "TestDoubles.h"
+#endif
 
 #define FLIP_180 0
 
@@ -54,11 +59,21 @@ Button buttons[] = {
 };
 const uint8_t NUM_BUTTONS = sizeof(buttons) / sizeof(buttons[0]);
 
+#ifndef TESTING // unit testing turned off: normal behavior
+bool buttonPressed(uint8_t pin) {
+  return digitalRead(pin) == LOW;                 // pressed pulls to GND
+}
+#else // unit testing turned on: return the level set by the test
+bool buttonPressed(uint8_t pin) {
+  return mockHw.buttonDown[pin];
+}
+#endif
+
 uint8_t pollButtons(uint32_t now) {
   uint8_t actions = 0;
   for (uint8_t i = 0; i < NUM_BUTTONS; i++) {
     Button &b = buttons[i];
-    bool raw = digitalRead(b.pin) == LOW;          // pressed pulls to GND
+    bool raw = buttonPressed(b.pin);
     if (raw != b.lastRaw) { b.lastRaw = raw; b.lastChange = now; }
     if (now - b.lastChange >= DEBOUNCE_MS && raw != b.stable) {
       b.stable = raw;
@@ -102,13 +117,11 @@ bool menuChoiceVersus = false;
 enum ControlState : uint8_t {
   S0_MENU,
   S1_CONNECT,
-  S2_SINGLE_PLAY,
-  S3_SINGLE_CLEAR,
-  S4_VERSUS_PLAY,
-  S5_VERSUS_CLEAR,
-  S6_SINGLE_OVER,
-  S7_VERSUS_WIN,
-  S8_VERSUS_LOSS
+  S2_PLAY,
+  S3_CLEAR,
+  S4_SINGLE_OVER,
+  S5_VERSUS_WIN,
+  S6_VERSUS_LOSS
 };
 ControlState controlState = S0_MENU;
 uint16_t reportedLines = 0;
@@ -119,8 +132,13 @@ bool motorPulseActive = false;
 uint32_t motorPulseEndsAt = 0;
 uint8_t connectionFrame = 255;
 uint32_t versusLoadingUntil = 0;
+#ifndef TESTING // unit testing turned off: normal behavior
 tetris::Game game;
 tetris::VersusGame versus;
+#else // unit testing turned on: the state machine talks to doubles
+MockGame game;
+MockVersusGame versus;
+#endif
 long gameRandom(long n);
 void drawRows(const uint8_t rows[tetris::H]);
 
@@ -142,24 +160,42 @@ void drawGame(uint32_t now) {
 
 void startGameMusic() {
   resultSoundPlayed = false;
+#ifndef TESTING // unit testing turned off: normal behavior
   if (!musicBegin()) Serial.println(F("ERROR STARTING MUSIC!"));
+#else // unit testing turned on: record the call
+  mockHw.musicStarted();
+#endif
 }
 
 void playResultSound(bool won) {
   if (resultSoundPlayed) return;
+#ifndef TESTING // unit testing turned off: normal behavior
   musicPlayResult(won);
+#else // unit testing turned on: record the call
+  mockHw.resultSoundPlayed(won);
+#endif
   resultSoundPlayed = true;
 }
 
+#ifndef TESTING // unit testing turned off: normal behavior
+void setMotor(bool on) {
+  digitalWrite(PIN_MOTOR, on ? HIGH : LOW);
+}
+#else // unit testing turned on: record the call
+void setMotor(bool on) {
+  mockHw.motorWritten(on);
+}
+#endif
+
 void startMotorPulse(uint32_t now) {
-  digitalWrite(PIN_MOTOR, HIGH);
+  setMotor(true);
   motorPulseEndsAt = now + MOTOR_PULSE_MS;
   motorPulseActive = true;
 }
 
 void updateMotor(uint32_t now) {
   if (motorPulseActive && (int32_t)(now - motorPulseEndsAt) >= 0) {
-    digitalWrite(PIN_MOTOR, LOW);
+    setMotor(false);
     motorPulseActive = false;
   }
 }
@@ -236,16 +272,43 @@ void drawRows(const uint8_t rows[tetris::H]) {
 #endif
     }
   }
+#ifndef TESTING // unit testing turned off: normal behavior
   matrix.renderBitmap(frame, 8, 12);
+#else // unit testing turned on: record what would be shown
+  mockHw.frameDrawn(rows);
+#endif
 }
 
 // ---------- game ----------
+#ifndef TESTING // unit testing turned off: normal behavior
 long gameRandom(long n) { return random(n); }
+#else // unit testing turned on: return the value set by the test
+long gameRandom(long n) { return mockHw.randomValue % n; }
+#endif
 
 tetris::State lastState;
 
 void setup() {
   Serial.begin(115200);
+#ifdef TESTING
+  while (true) {
+    // This board does not wait for the Serial Monitor, so ask before starting.
+    while (!Serial.available()) {
+      Serial.println("Send any character to run the tests");
+      delay(2000);
+    }
+    delay(50);
+    while (Serial.available()) Serial.read();
+
+    if (testAll() && testGame() && testButtons() && testDisplay() &&
+        testAudio() && testMotor() && testVersus() &&
+        testIntegration() && testMusicLoading()) {
+      Serial.println("ALL TESTS PASSED");
+    } else {
+      Serial.println("TESTS FAILED: the lines marked FAILED and \"check failed\" above show which test and why");
+    }
+  }
+#endif
   if (!WDT.begin(WATCHDOG_TIMEOUT_MS)) {
     Serial.println(F("ERROR INITIALIZING WATCHDOG"));
     while (true) {}
@@ -285,12 +348,11 @@ void updateSM(uint32_t now, uint8_t actions) {
         resultSoundPlayed = false;
         connectionFrame = 255;
         versus.begin(now, gameRandom);
-        uint32_t loadingStart = millis();
-        versusLoadingUntil = loadingStart + VERSUS_LOADING_MS;
-        showVersusConnection(loadingStart);
+        versusLoadingUntil = now + VERSUS_LOADING_MS;
+        showVersusConnection(now);
         Serial.println(F("Searching for another Tetris board..."));
       } else {
-        controlState = S2_SINGLE_PLAY;
+        controlState = S2_PLAY;
         game.begin(now, gameRandom);
         lastState = game.state();
         startGameMusic();
@@ -308,7 +370,7 @@ void updateSM(uint32_t now, uint8_t actions) {
     }
 
     if (versus.state() == tetris::VersusGame::FINISHED) {
-      controlState = versus.opponentWon() ? S7_VERSUS_WIN : S8_VERSUS_LOSS;
+      controlState = versus.opponentWon() ? S5_VERSUS_WIN : S6_VERSUS_LOSS;
       showVersusResult(versus.opponentWon());
       return;
     }
@@ -318,22 +380,21 @@ void updateSM(uint32_t now, uint8_t actions) {
       showVersusConnection(now);
       return;
     }
-    controlState = S4_VERSUS_PLAY;
+    controlState = S2_PLAY;
     lastState = game.state();
   }
 
-  if (controlState == S7_VERSUS_WIN || controlState == S8_VERSUS_LOSS) {
+  if (controlState == S5_VERSUS_WIN || controlState == S6_VERSUS_LOSS) {
     versus.updateSM(now, game);
-    showVersusResult(controlState == S7_VERSUS_WIN);
+    showVersusResult(controlState == S5_VERSUS_WIN);
     return;
   }
 
-  bool versusGame = controlState == S4_VERSUS_PLAY ||
-                    controlState == S5_VERSUS_CLEAR;
+  bool versusGame = selectedMode == MODE_VERSUS;
   if (versusGame && !versusUpdated) {
     versus.updateSM(now, game);
     if (versus.state() == tetris::VersusGame::FINISHED) {
-      controlState = versus.opponentWon() ? S7_VERSUS_WIN : S8_VERSUS_LOSS;
+      controlState = versus.opponentWon() ? S5_VERSUS_WIN : S6_VERSUS_LOSS;
       showVersusResult(versus.opponentWon());
       return;
     }
@@ -369,26 +430,27 @@ void updateSM(uint32_t now, uint8_t actions) {
     }
   }
 
-  if (versusGame) {
-    if (game.state() == tetris::GAME_OVER) controlState = S8_VERSUS_LOSS;
-    else if (game.state() == tetris::CLEARING) controlState = S5_VERSUS_CLEAR;
-    else controlState = S4_VERSUS_PLAY;
+  if (game.state() == tetris::GAME_OVER) {
+    controlState = versusGame ? S6_VERSUS_LOSS : S4_SINGLE_OVER;
+  } else if (game.state() == tetris::CLEARING) {
+    controlState = S3_CLEAR;
   } else {
-    if (game.state() == tetris::GAME_OVER) controlState = S6_SINGLE_OVER;
-    else if (game.state() == tetris::CLEARING) controlState = S3_SINGLE_CLEAR;
-    else controlState = S2_SINGLE_PLAY;
+    controlState = S2_PLAY;
   }
 
   drawGame(now);
-  if (controlState == S8_VERSUS_LOSS) showVersusResult(false);
+  if (controlState == S6_VERSUS_LOSS) showVersusResult(false);
+}
+
+void controlStep(uint32_t now) {
+  updateMotor(now);
+  uint8_t actions = pollButtons(now) | pollSerial();
+  updateSM(now, actions);
 }
 
 void loopOnce() {
   musicUpdate();
-  uint32_t now = millis();
-  updateMotor(now);
-  uint8_t actions = pollButtons(now) | pollSerial();
-  updateSM(now, actions);
+  controlStep(millis());
 }
 
 void loop() {
