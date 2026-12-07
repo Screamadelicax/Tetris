@@ -163,7 +163,7 @@ void startGameMusic() {
 #ifndef TESTING // unit testing turned off: normal behavior
   if (!musicBegin()) Serial.println(F("ERROR STARTING MUSIC!"));
 #else // unit testing turned on: record the call
-  mockHw.musicStarts++;
+  mockHw.musicStarted();
 #endif
 }
 
@@ -172,21 +172,30 @@ void playResultSound(bool won) {
 #ifndef TESTING // unit testing turned off: normal behavior
   musicPlayResult(won);
 #else // unit testing turned on: record the call
-  mockHw.resultSounds++;
-  mockHw.lastResultWon = won;
+  mockHw.resultSoundPlayed(won);
 #endif
   resultSoundPlayed = true;
 }
 
+#ifndef TESTING // unit testing turned off: normal behavior
+void setMotor(bool on) {
+  digitalWrite(PIN_MOTOR, on ? HIGH : LOW);
+}
+#else // unit testing turned on: record the call
+void setMotor(bool on) {
+  mockHw.motorWritten(on);
+}
+#endif
+
 void startMotorPulse(uint32_t now) {
-  digitalWrite(PIN_MOTOR, HIGH);
+  setMotor(true);
   motorPulseEndsAt = now + MOTOR_PULSE_MS;
   motorPulseActive = true;
 }
 
 void updateMotor(uint32_t now) {
   if (motorPulseActive && (int32_t)(now - motorPulseEndsAt) >= 0) {
-    digitalWrite(PIN_MOTOR, LOW);
+    setMotor(false);
     motorPulseActive = false;
   }
 }
@@ -266,18 +275,40 @@ void drawRows(const uint8_t rows[tetris::H]) {
 #ifndef TESTING // unit testing turned off: normal behavior
   matrix.renderBitmap(frame, 8, 12);
 #else // unit testing turned on: record what would be shown
-  mockHw.framesDrawn++;
-  for (int8_t r = 0; r < tetris::H; r++) mockHw.lastRows[r] = rows[r];
+  mockHw.frameDrawn(rows);
 #endif
 }
 
 // ---------- game ----------
+#ifndef TESTING // unit testing turned off: normal behavior
 long gameRandom(long n) { return random(n); }
+#else // unit testing turned on: return the value set by the test
+long gameRandom(long n) { return mockHw.randomValue % n; }
+#endif
 
 tetris::State lastState;
 
 void setup() {
   Serial.begin(115200);
+#ifdef TESTING
+  while (true) {
+    // This board does not wait for the Serial Monitor, so ask before starting.
+    while (!Serial.available()) {
+      Serial.println("Send any character to run the tests");
+      delay(2000);
+    }
+    delay(50);
+    while (Serial.available()) Serial.read();
+
+    if (testAll() && testGame() && testButtons() && testDisplay() &&
+        testAudio() && testMotor() && testVersus() &&
+        testIntegration() && testMusicLoading()) {
+      Serial.println("ALL TESTS PASSED");
+    } else {
+      Serial.println("TESTS FAILED: the lines marked FAILED and \"check failed\" above show which test and why");
+    }
+  }
+#endif
   if (!WDT.begin(WATCHDOG_TIMEOUT_MS)) {
     Serial.println(F("ERROR INITIALIZING WATCHDOG"));
     while (true) {}
@@ -411,12 +442,15 @@ void updateSM(uint32_t now, uint8_t actions) {
   if (controlState == S6_VERSUS_LOSS) showVersusResult(false);
 }
 
-void loopOnce() {
-  musicUpdate();
-  uint32_t now = millis();
+void controlStep(uint32_t now) {
   updateMotor(now);
   uint8_t actions = pollButtons(now) | pollSerial();
   updateSM(now, actions);
+}
+
+void loopOnce() {
+  musicUpdate();
+  controlStep(millis());
 }
 
 void loop() {

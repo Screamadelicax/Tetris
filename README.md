@@ -56,6 +56,57 @@ Wi-Fi joins are polled for up to 15 seconds per attempt, with a 5-second
 backoff before retrying. The connection and retry stages are documented in
 [state-machine.md](./state-machine.md).
 
+## Running the tests
+
+The unit and integration tests run on the board itself. They need one
+UNO R4 WiFi and a USB cable: no buttons, buzzers, motor, hotspot or second
+board.
+
+The tests are switched on with a macro. With `TESTING` defined,
+the hardware-facing code is replaced by test doubles (mock functions) and the
+sketch runs the tests instead of the game.
+
+1. Open `tetris_r4/tetris_r4.ino` in the Arduino IDE with the board set to
+   *Arduino UNO R4 WiFi*. No extra libraries are needed.
+2. Near the top of that file, change
+   `// #define TESTING // uncomment to test` to
+   `#define TESTING // uncomment to test`.
+3. Upload.
+4. Open the Serial Monitor at **115200 baud**. The board prints
+   `Send any character to run the tests` every two seconds.
+5. Type any character and press Enter.
+6. Wait about 25 seconds. The last test plays the music in real time and
+   accounts for most of that.
+7. A full pass ends with `ALL TESTS PASSED`. Sending another character runs
+   the tests again.
+8. To get the game back, comment the line out again and re-upload.
+
+### Reading the output
+
+Every test prints one line ending in `PASSED` or `FAILED`. The run stops at
+the first test that fails and ends with `TESTS FAILED`.
+
+A failed test says what went wrong:
+
+- State machine tests print the inputs, then the starting, expected and actual
+  values of the state and every state variable, then the expected and actual
+  calls made to the other modules.
+- All other tests print one `check failed` line per failed check, with the
+  expected and actual value:
+  `B07 ... check failed: bottom row after the clear | expected: 0x10 | actual: 0xFF`
+- Integration tests also print the expected order of events next to the events
+  that were recorded.
+
+### What is tested
+
+| File | Contents |
+|---|---|
+| `tetrisTests.ino` | Unit tests. First the main state machine: 24 cases, one per transition and non-transition. Then one group per module: game, buttons, display, audio, motor, versus |
+| `tetrisTestsIntegration.ino` | Integration tests: one per sequence diagram, one for the packet formats, one for loading the score section by section |
+| `TestDoubles.h` | Doubles for the game and versus modules, the buttons, the LED matrix, the sound, the motor and the random number source |
+| `TestNetwork.h` | Doubles for the Wi-Fi modem, the Wi-Fi connection, the UDP socket and the clock used by the versus module |
+| `TestLog.h` | Ordered record of events, compared against the sequence diagrams |
+
 ## Game states (FSM)
 `PLAYING` → (piece locks with full rows) → `CLEARING` (rows flash 450 ms) → `PLAYING`
 `PLAYING`/`CLEARING` → (new piece doesn't fit) → `GAME_OVER` → (any button after 1 s) → `PLAYING`

@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 #include <string.h>
+#include "TestLog.h"
 
 struct TestNetwork {
   static const uint8_t MAX_PACKETS = 4;
@@ -16,6 +17,7 @@ struct TestNetwork {
   };
 
   // Set by the test.
+  uint32_t clock = 0;       // what millis() returns inside the module under test
   bool modemOk = true;
   bool wifiConnected = true;
   uint8_t mac[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x01};
@@ -40,6 +42,8 @@ struct TestNetwork {
 };
 
 TestNetwork testNet;
+
+inline uint32_t testMillis() { return testNet.clock; }
 
 struct TestModem {
   bool beginned = false;
@@ -93,6 +97,7 @@ public:
 
   int endPacket() {
     if (testNet.sentCount < TestNetwork::MAX_PACKETS) testNet.sent[testNet.sentCount++] = outgoing_;
+    testLog.add(EV_PACKET_SENT, (uint8_t)outgoing_.data[0]);
     return 1;
   }
 

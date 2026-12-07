@@ -12,6 +12,7 @@
 #define modem testModem
 #define WiFi testWiFi
 #define WiFiUDP TestUDP
+#define millis testMillis
 #endif
 
 namespace tetris {
@@ -324,3 +325,10 @@ const char VersusGame::WIFI_SSID[] = "ztriphone";       // TODO: Use the actual 
 const char VersusGame::WIFI_PASSWORD[] = "ztr12345";   // TODO: Use the actual wifi password
 
 }  // namespace tetris
+
+#ifdef TESTING
+#undef modem
+#undef WiFi
+#undef WiFiUDP
+#undef millis
+#endif
