@@ -267,7 +267,7 @@ void setup() {
   drawMenu();
 }
 
-ControlState updateSM(uint32_t now, uint8_t actions) {
+void updateSM(uint32_t now, uint8_t actions) {
   bool versusUpdated = false;
 
   if (controlState == S0_MENU) {
@@ -296,7 +296,7 @@ ControlState updateSM(uint32_t now, uint8_t actions) {
         startGameMusic();
       }
     }
-    return controlState;
+    return;
   }
 
   if (controlState == S1_CONNECT) {
@@ -310,13 +310,13 @@ ControlState updateSM(uint32_t now, uint8_t actions) {
     if (versus.state() == tetris::VersusGame::FINISHED) {
       controlState = versus.opponentWon() ? S7_VERSUS_WIN : S8_VERSUS_LOSS;
       showVersusResult(versus.opponentWon());
-      return controlState;
+      return;
     }
 
     if (now < versusLoadingUntil ||
         versus.state() == tetris::VersusGame::CONNECTING) {
       showVersusConnection(now);
-      return controlState;
+      return;
     }
     controlState = S4_VERSUS_PLAY;
     lastState = game.state();
@@ -325,7 +325,7 @@ ControlState updateSM(uint32_t now, uint8_t actions) {
   if (controlState == S7_VERSUS_WIN || controlState == S8_VERSUS_LOSS) {
     versus.updateSM(now, game);
     showVersusResult(controlState == S7_VERSUS_WIN);
-    return controlState;
+    return;
   }
 
   bool versusGame = controlState == S4_VERSUS_PLAY ||
@@ -335,7 +335,7 @@ ControlState updateSM(uint32_t now, uint8_t actions) {
     if (versus.state() == tetris::VersusGame::FINISHED) {
       controlState = versus.opponentWon() ? S7_VERSUS_WIN : S8_VERSUS_LOSS;
       showVersusResult(versus.opponentWon());
-      return controlState;
+      return;
     }
   }
 
@@ -381,7 +381,6 @@ ControlState updateSM(uint32_t now, uint8_t actions) {
 
   drawGame(now);
   if (controlState == S8_VERSUS_LOSS) showVersusResult(false);
-  return controlState;
 }
 
 void loopOnce() {
