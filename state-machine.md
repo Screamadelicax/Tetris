@@ -9,6 +9,9 @@ The FSM deliberately has one state variable, `controlState`, instead of
 combining the menu, connection, gameplay, and end-of-game behavior into
 several independent state machines. `Game::State` and
 `VersusGame::State` are treated as inputs from the two lower-level modules.
+The sketch's global `updateSM(now, actions)` advances this controller state
+and coordinates game, network, display, and result effects; the separate
+`VersusGame::updateSM(now, game)` advances only its networking sub-state.
 
 ## Interface and state variables
 
@@ -44,15 +47,16 @@ several independent state machines. `Game::State` and
 
 | Variable | Initialization | Purpose |
 |---|---|---|
-| `controlState` | `S0_MENU` during `setup()` | Current main FSM state; `S0_MENU` is the start state. |
+| `controlState` | `S0_MENU` during `setup()` | Current main FSM state; `S0_MENU` is the start state and `updateSM()` advances it. |
 | `modeChoice` | `MODE_SINGLE` / `menuChoiceVersus = false` | Current menu selection. Left/right toggles it. |
 | `selectedMode` | `MODE_SINGLE` | Mode used after menu confirmation. |
 | `reportedLines` | `0` | Last local line count reported to the opponent. |
 | `game` | Constructed, then initialized by `game.begin()` | Local board, piece, score, and game state. |
 | `versus` | Constructed, then initialized by `versus.begin()` only in 2P mode | Wi-Fi, UDP, opponent, and connection state machine. |
 
-`reset` is handled as a re-entry event: it clears/reinitializes the
-controller variables, calls `game.begin()`, and returns to `S0_MENU`.
+Resetting or powering on the board reruns `setup()`, which initializes the
+game and enters `S0_MENU`. There is no in-game reset action; versus results
+remain displayed until the board is reset.
 
 ## Main control FSM
 

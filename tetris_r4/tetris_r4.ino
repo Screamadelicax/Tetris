@@ -98,8 +98,19 @@ bool firstDraw = true;
 
 enum Mode : uint8_t { MODE_SINGLE, MODE_VERSUS };
 Mode selectedMode = MODE_SINGLE;
-bool versusMenu = true;
 bool menuChoiceVersus = false;
+enum ControlState : uint8_t {
+  S0_MENU,
+  S1_CONNECT,
+  S2_SINGLE_PLAY,
+  S3_SINGLE_CLEAR,
+  S4_VERSUS_PLAY,
+  S5_VERSUS_CLEAR,
+  S6_SINGLE_OVER,
+  S7_VERSUS_WIN,
+  S8_VERSUS_LOSS
+};
+ControlState controlState = S0_MENU;
 uint16_t reportedLines = 0;
 bool versusResultShown = false;
 bool versusMusicStarted = false;
@@ -112,6 +123,22 @@ tetris::Game game;
 tetris::VersusGame versus;
 long gameRandom(long n);
 void drawRows(const uint8_t rows[tetris::H]);
+
+void drawGame(uint32_t now) {
+  uint8_t rows[tetris::H];
+  game.render(now, rows);
+  bool changed = firstDraw;
+  for (int8_t r = 0; r < tetris::H; r++) {
+    if (rows[r] != shown[r]) {
+      changed = true;
+      shown[r] = rows[r];
+    }
+  }
+  if (changed) {
+    drawRows(rows);
+    firstDraw = false;
+  }
+}
 
 void startGameMusic() {
   resultSoundPlayed = false;
@@ -173,6 +200,7 @@ void showVersusConnection(uint32_t now) {
 }
 
 void showVersusResult(bool won) {
+  if (versusResultShown) return;
   uint8_t rows[tetris::H] = {0};
 
   // These are 5x5 glyphs in board coordinates. Keeping the glyphs in the
@@ -191,6 +219,8 @@ void showVersusResult(bool won) {
     rows[8] = 0x1C;
   }
   drawRows(rows);
+  playResultSound(won);
+  versusResultShown = true;
 }
 
 void drawRows(const uint8_t rows[tetris::H]) {
@@ -232,17 +262,15 @@ void setup() {
 
   game.begin(millis(), gameRandom);
   lastState = game.state();
+  controlState = S0_MENU;
   Serial.println(F("Tetris! left/right select mode, rotate confirms."));
   drawMenu();
 }
 
-void loopOnce() {
-  musicUpdate();
-  uint32_t now = millis();
-  updateMotor(now);
-  uint8_t actions = pollButtons(now) | pollSerial();
+ControlState updateSM(uint32_t now, uint8_t actions) {
+  bool versusUpdated = false;
 
-  if (versusMenu) {
+  if (controlState == S0_MENU) {
     if (actions & (tetris::A_LEFT | tetris::A_RIGHT)) {
       menuChoiceVersus = !menuChoiceVersus;
       drawMenu();
@@ -250,7 +278,7 @@ void loopOnce() {
     if (actions & tetris::A_ROTATE) {
       selectedMode = menuChoiceVersus ? MODE_VERSUS : MODE_SINGLE;
       if (selectedMode == MODE_VERSUS) {
-        versusMenu = false;
+        controlState = S1_CONNECT;
         reportedLines = 0;
         versusResultShown = false;
         versusMusicStarted = false;
@@ -262,39 +290,53 @@ void loopOnce() {
         showVersusConnection(loadingStart);
         Serial.println(F("Searching for another Tetris board..."));
       } else {
-        versusMenu = false;
+        controlState = S2_SINGLE_PLAY;
         game.begin(now, gameRandom);
+        lastState = game.state();
         startGameMusic();
       }
     }
-
-    return;
+    return controlState;
   }
 
-  if (selectedMode == MODE_VERSUS) {
+  if (controlState == S1_CONNECT) {
     versus.updateSM(now, game);
+    versusUpdated = true;
     if (versus.state() == tetris::VersusGame::PLAYING && !versusMusicStarted) {
       startGameMusic();
       versusMusicStarted = true;
     }
-  }
-  if (selectedMode == MODE_VERSUS &&
-      versus.state() == tetris::VersusGame::FINISHED) {
-    if (!versusResultShown) {
-      bool won = versus.opponentWon();
-      showVersusResult(won);
-      playResultSound(won);
-      versusResultShown = true;
+
+    if (versus.state() == tetris::VersusGame::FINISHED) {
+      controlState = versus.opponentWon() ? S7_VERSUS_WIN : S8_VERSUS_LOSS;
+      showVersusResult(versus.opponentWon());
+      return controlState;
     }
-    return;
+
+    if (now < versusLoadingUntil ||
+        versus.state() == tetris::VersusGame::CONNECTING) {
+      showVersusConnection(now);
+      return controlState;
+    }
+    controlState = S4_VERSUS_PLAY;
+    lastState = game.state();
   }
-  if (selectedMode == MODE_VERSUS && now < versusLoadingUntil) {
-    showVersusConnection(now);
-    return;
+
+  if (controlState == S7_VERSUS_WIN || controlState == S8_VERSUS_LOSS) {
+    versus.updateSM(now, game);
+    showVersusResult(controlState == S7_VERSUS_WIN);
+    return controlState;
   }
-  if (selectedMode == MODE_VERSUS && versus.state() == tetris::VersusGame::CONNECTING) {
-    showVersusConnection(now);
-    return;
+
+  bool versusGame = controlState == S4_VERSUS_PLAY ||
+                    controlState == S5_VERSUS_CLEAR;
+  if (versusGame && !versusUpdated) {
+    versus.updateSM(now, game);
+    if (versus.state() == tetris::VersusGame::FINISHED) {
+      controlState = versus.opponentWon() ? S7_VERSUS_WIN : S8_VERSUS_LOSS;
+      showVersusResult(versus.opponentWon());
+      return controlState;
+    }
   }
 
   tetris::State previousState = lastState;
@@ -302,24 +344,17 @@ void loopOnce() {
   if (previousState == tetris::GAME_OVER && game.state() == tetris::PLAYING) {
     startGameMusic();
   }
-  if (selectedMode == MODE_VERSUS && game.lines() > reportedLines) {
+  if (versusGame && game.lines() > reportedLines) {
     versus.sendGarbage(game.lines() - reportedLines);
     reportedLines = game.lines();
   }
 
-  uint8_t rows[tetris::H];
-  game.render(now, rows);
-  bool changed = firstDraw;
-  for (int8_t r = 0; r < tetris::H; r++) if (rows[r] != shown[r]) { changed = true; shown[r] = rows[r]; }
-  if (changed) { drawRows(rows); firstDraw = false; }
-
-  // Report to the Serial Monitor
   if (game.state() != lastState) {
     lastState = game.state();
     if (lastState == tetris::GAME_OVER) {
       Serial.print(F("Game over! Score: ")); Serial.print(game.score());
       Serial.print(F("  Lines: "));         Serial.println(game.lines());
-      if (selectedMode == MODE_VERSUS) {
+      if (versusGame) {
         playResultSound(false);
         versus.sendLoss();
         Serial.println(F("You lose. Reset the board to play again."));
@@ -334,12 +369,27 @@ void loopOnce() {
     }
   }
 
-  if (selectedMode == MODE_VERSUS &&
-      versus.state() == tetris::VersusGame::FINISHED &&
-      !versusResultShown) {
-    showVersusResult(versus.opponentWon());
-    versusResultShown = true;
+  if (versusGame) {
+    if (game.state() == tetris::GAME_OVER) controlState = S8_VERSUS_LOSS;
+    else if (game.state() == tetris::CLEARING) controlState = S5_VERSUS_CLEAR;
+    else controlState = S4_VERSUS_PLAY;
+  } else {
+    if (game.state() == tetris::GAME_OVER) controlState = S6_SINGLE_OVER;
+    else if (game.state() == tetris::CLEARING) controlState = S3_SINGLE_CLEAR;
+    else controlState = S2_SINGLE_PLAY;
   }
+
+  drawGame(now);
+  if (controlState == S8_VERSUS_LOSS) showVersusResult(false);
+  return controlState;
+}
+
+void loopOnce() {
+  musicUpdate();
+  uint32_t now = millis();
+  updateMotor(now);
+  uint8_t actions = pollButtons(now) | pollSerial();
+  updateSM(now, actions);
 }
 
 void loop() {
