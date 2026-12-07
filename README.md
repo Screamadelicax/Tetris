@@ -13,6 +13,10 @@
 3. Hold the board **upright, USB-C port pointing down**: the matrix is then 8 wide × 12 tall.
    If pieces fall the wrong way, set `#define FLIP_180 1` and re-upload.
 
+The sketch enables the UNO R4's hardware watchdog with a 4-second timeout.
+If a main-loop iteration gets stuck and does not finish in time, the board resets.
+The watchdog library is included with the Arduino UNO R4 board package.
+
 | Pin | Button | Held = auto-repeat? |
 |---|---|---|
 | D2 | Right | yes |

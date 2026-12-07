@@ -15,6 +15,7 @@
 #include "TetrisGame.h"
 #include "VersusGame.h"
 #include "audio.h"
+#include <WDT.h>
 
 #define FLIP_180 0
 
@@ -31,6 +32,7 @@ const uint32_t DEBOUNCE_MS   = 15;
 const uint32_t REPEAT_DELAY  = 170;  // hold this long before auto-repeat...
 const uint32_t REPEAT_EVERY  = 60;   // ...then repeat this often
 const uint32_t VERSUS_LOADING_MS = 1200;
+const uint32_t WATCHDOG_TIMEOUT_MS = 4000;
 
 struct Button {
   uint8_t pin;
@@ -214,6 +216,11 @@ tetris::State lastState;
 
 void setup() {
   Serial.begin(115200);
+  if (!WDT.begin(WATCHDOG_TIMEOUT_MS)) {
+    Serial.println(F("ERROR INITIALIZING WATCHDOG"));
+    while (true) {}
+  }
+
   musicReserveTimers();
   matrix.begin();
   for (uint8_t i = 0; i < NUM_BUTTONS; i++) pinMode(buttons[i].pin, INPUT_PULLUP);
@@ -229,7 +236,7 @@ void setup() {
   drawMenu();
 }
 
-void loop() {
+void loopOnce() {
   musicUpdate();
   uint32_t now = millis();
   updateMotor(now);
@@ -260,6 +267,7 @@ void loop() {
         startGameMusic();
       }
     }
+
     return;
   }
 
@@ -332,4 +340,9 @@ void loop() {
     showVersusResult(versus.opponentWon());
     versusResultShown = true;
   }
+}
+
+void loop() {
+  loopOnce();
+  WDT.refresh();
 }
