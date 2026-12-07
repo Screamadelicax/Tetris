@@ -3,7 +3,6 @@
 // Korobeiniki: 64 bars, 150 BPM, 102400 ms per loop.
 // Hook x6, familiar B phrase x2. Each section is four bars.
 // D9 trigger notes: C2 kick, D2 snare, F#2 hat, G#2 open hat.
-// The original RTTTL parser is reused unchanged.
 constexpr unsigned int MUSIC_VOICES = 4;
 constexpr unsigned int MUSIC_SECTIONS = 16;
 constexpr unsigned int MUSIC_SECTION_MS = 6400;
