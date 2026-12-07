@@ -7,6 +7,13 @@
 #include <WiFiUdp.h>
 #include "TetrisGame.h"
 
+#ifdef TESTING // unit testing turned on: use the network doubles
+#include "TestNetwork.h"
+#define modem testModem
+#define WiFi testWiFi
+#define WiFiUDP TestUDP
+#endif
+
 namespace tetris {
 
 class VersusGame {

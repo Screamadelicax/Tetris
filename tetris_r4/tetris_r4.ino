@@ -11,11 +11,16 @@
 // The game logic lives in TetrisGame.h; versus networking lives in VersusGame.h.
 // This file only handles the hardware: buttons, Serial and the LED matrix.
 
+// #define TESTING // uncomment to test
+
 #include "Arduino_LED_Matrix.h"
 #include "TetrisGame.h"
 #include "VersusGame.h"
 #include "audio.h"
 #include <WDT.h>
+#ifdef TESTING
+#include "TestDoubles.h"
+#endif
 
 #define FLIP_180 0
 
@@ -54,11 +59,21 @@ Button buttons[] = {
 };
 const uint8_t NUM_BUTTONS = sizeof(buttons) / sizeof(buttons[0]);
 
+#ifndef TESTING // unit testing turned off: normal behavior
+bool buttonPressed(uint8_t pin) {
+  return digitalRead(pin) == LOW;                 // pressed pulls to GND
+}
+#else // unit testing turned on: return the level set by the test
+bool buttonPressed(uint8_t pin) {
+  return mockHw.buttonDown[pin];
+}
+#endif
+
 uint8_t pollButtons(uint32_t now) {
   uint8_t actions = 0;
   for (uint8_t i = 0; i < NUM_BUTTONS; i++) {
     Button &b = buttons[i];
-    bool raw = digitalRead(b.pin) == LOW;          // pressed pulls to GND
+    bool raw = buttonPressed(b.pin);
     if (raw != b.lastRaw) { b.lastRaw = raw; b.lastChange = now; }
     if (now - b.lastChange >= DEBOUNCE_MS && raw != b.stable) {
       b.stable = raw;
@@ -117,8 +132,13 @@ bool motorPulseActive = false;
 uint32_t motorPulseEndsAt = 0;
 uint8_t connectionFrame = 255;
 uint32_t versusLoadingUntil = 0;
+#ifndef TESTING // unit testing turned off: normal behavior
 tetris::Game game;
 tetris::VersusGame versus;
+#else // unit testing turned on: the state machine talks to doubles
+MockGame game;
+MockVersusGame versus;
+#endif
 long gameRandom(long n);
 void drawRows(const uint8_t rows[tetris::H]);
 
@@ -140,12 +160,21 @@ void drawGame(uint32_t now) {
 
 void startGameMusic() {
   resultSoundPlayed = false;
+#ifndef TESTING // unit testing turned off: normal behavior
   if (!musicBegin()) Serial.println(F("ERROR STARTING MUSIC!"));
+#else // unit testing turned on: record the call
+  mockHw.musicStarts++;
+#endif
 }
 
 void playResultSound(bool won) {
   if (resultSoundPlayed) return;
+#ifndef TESTING // unit testing turned off: normal behavior
   musicPlayResult(won);
+#else // unit testing turned on: record the call
+  mockHw.resultSounds++;
+  mockHw.lastResultWon = won;
+#endif
   resultSoundPlayed = true;
 }
 
@@ -234,7 +263,12 @@ void drawRows(const uint8_t rows[tetris::H]) {
 #endif
     }
   }
+#ifndef TESTING // unit testing turned off: normal behavior
   matrix.renderBitmap(frame, 8, 12);
+#else // unit testing turned on: record what would be shown
+  mockHw.framesDrawn++;
+  for (int8_t r = 0; r < tetris::H; r++) mockHw.lastRows[r] = rows[r];
+#endif
 }
 
 // ---------- game ----------
@@ -283,9 +317,8 @@ void updateSM(uint32_t now, uint8_t actions) {
         resultSoundPlayed = false;
         connectionFrame = 255;
         versus.begin(now, gameRandom);
-        uint32_t loadingStart = millis();
-        versusLoadingUntil = loadingStart + VERSUS_LOADING_MS;
-        showVersusConnection(loadingStart);
+        versusLoadingUntil = now + VERSUS_LOADING_MS;
+        showVersusConnection(now);
         Serial.println(F("Searching for another Tetris board..."));
       } else {
         controlState = S2_PLAY;

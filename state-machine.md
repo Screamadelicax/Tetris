@@ -94,6 +94,8 @@ stateDiagram-v2
 
     S1_CONNECT --> S1_CONNECT: Wi-Fi setup, join, retry, or peer discovery is pending / service one bounded network step
     S1_CONNECT --> S2_PLAY: opponent discovered / versus PLAYING, game.begin
+    S1_CONNECT --> S5_VERSUS_WIN: versusState=FINISHED and opponentWon / hold win screen
+    S1_CONNECT --> S6_VERSUS_LOSS: versusState=FINISHED and not opponentWon / hold loss screen
     S1_CONNECT --> S0_MENU: reset / reinitialize controller
 
     S2_PLAY --> S2_PLAY: actions or gravity, gameState=PLAYING / game.update, render, and if selectedMode=2P versus.updateSM
@@ -123,7 +125,12 @@ stateDiagram-v2
    increase in `gameLines` above `reportedLines` produces
    `versus.sendGarbage(delta)`, then `reportedLines` is updated. With
    `selectedMode = MODE_SINGLE` no network output is produced.
-4. The lower-level `Game` state transitions are internal details of the
+4. `S1_CONNECT` can go straight to a result state. After the opponent is
+   found, the controller stays in `S1_CONNECT` until the loading animation
+   ends. If the opponent's `L` packet arrives during that window,
+   `versusState` becomes `FINISHED` before `S2_PLAY` is entered, so the
+   controller shows the result without starting the local game.
+5. The lower-level `Game` state transitions are internal details of the
    `S2`–`S4` and `S6` controller states: piece movement and gravity stay in
    `PLAYING`, line flashing stays in `CLEARING`, and a full board enters
    `GAME_OVER`.
